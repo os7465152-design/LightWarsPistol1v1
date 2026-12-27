@@ -137,7 +137,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         root.addView(title, matchWidth(WRAP_CONTENT))
         root.addView(spacer(6))
         root.addView(TextView(this).apply {
-            text = "v4.0"
+            text = "v6.0"
             textSize = 12f
             setTextColor(0xff55e6bd.toInt())
             gravity = Gravity.CENTER
@@ -318,7 +318,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
             }
             "ROUND_OVER" -> overlay?.opponentRoundOver()
             "REMATCH" -> {
-                overlay?.resetGame()
+                overlay?.requestRematch()
                 lobbyStatus?.text = "Rematch started."
             }
         }
@@ -670,12 +670,14 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         val container = gameContainer ?: return
         shakeAnimator?.cancel()
         val direction = if (kotlin.random.Random.nextBoolean()) 1f else -1f
-        shakeAnimator = ValueAnimator.ofFloat(0f, 1f, 0f).apply {
-            duration = 35L
+        shakeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 220L
             addUpdateListener { animator ->
-                val strength = animator.animatedValue as Float
-                container.translationX = direction * 4f * resources.displayMetrics.density * strength
-                container.translationY = -2f * resources.displayMetrics.density * strength
+                val seconds = (animator.animatedValue as Float) * 0.22f
+                val damped = kotlin.math.exp(-11f * seconds) *
+                    (kotlin.math.cos(12.61f * seconds) + 0.873f * kotlin.math.sin(12.61f * seconds))
+                container.translationX = direction * 4f * damped
+                container.translationY = 0f
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -701,7 +703,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
 
     override fun onRematch() {
         network?.send("REMATCH")
-        overlay?.resetGame()
     }
 
     private fun playTone(tone: Int, duration: Int) {
