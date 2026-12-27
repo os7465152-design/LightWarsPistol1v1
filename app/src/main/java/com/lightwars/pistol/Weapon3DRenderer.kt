@@ -38,7 +38,10 @@ class Weapon3DRenderer(context: Context) : FrameLayout(context) {
                 }
                 pistolNode = node
                 scene.addChildNode(node)
-                addView(scene, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                addView(scene, FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                ))
             } catch (error: Exception) {
                 Log.w(TAG, "Tactical pistol GLB could not be loaded; using the first-person pistol image.", error)
                 sceneView?.destroy()
