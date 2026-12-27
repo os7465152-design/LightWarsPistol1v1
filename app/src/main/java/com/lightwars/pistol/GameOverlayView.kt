@@ -40,10 +40,13 @@ data class ClothingSignature(
 class GameOverlayView(
     context: Context,
     private val practiceMode: Boolean,
-    private val listener: Listener
+    private val listener: Listener,
+    private val weapon3DRenderer: Weapon3DRenderer? = null
 ) : View(context), SensorEventListener {
     private data class WeaponPose(
-        val y: Float = 0f,
+        val x: Float = 0.18f,
+        val y: Float = -0.22f,
+        val z: Float = -0.65f,
         val roll: Float = 0f,
         val yaw: Float = 0f,
         val pitch: Float = 0f,
@@ -99,8 +102,13 @@ class GameOverlayView(
     private var recoilScaleVelocity = 0f
     private var recoilPitch = 0f
     private var recoilPitchVelocity = 0f
+    private var recoilZ = 0f
+    private var recoilZVelocity = 0f
     private var recoilY = 0f
     private var recoilYVelocity = 0f
+    private var aimTransitionStartedAt = 0L
+    private var aimTransitionFrom = 0f
+    private var aimTransitionTarget = false
     private var shotStartedAt = 0L
     private var reloadStartedAt = 0L
     private var shellStartedAt = 0L
@@ -260,7 +268,7 @@ class GameOverlayView(
         val w = width.toFloat()
         val h = height.toFloat()
         val now = android.os.SystemClock.elapsedRealtime()
-        aimProgress += ((if (aiming) 1f else 0f) - aimProgress) * 0.2f
+        updateAimTransition(now)
         damageFlash = max(0, damageFlash - 12)
         drawTarget(canvas, now)
         drawHitMarker(canvas)
@@ -362,6 +370,16 @@ class GameOverlayView(
         val breathPitch = sin(breath * 1.6).toFloat() * 1.2f
         val breathYaw = sin(breath).toFloat() * 1.2f
         val reload = reloadPose(now)
+        val aimScale = 1f - aimProgress
+        val pose = Weapon3DPose(
+            x = reload.x - 0.18f + aimScale * 0.18f + aimScale * swayX / w * 0.12f,
+            y = reload.y + aimProgress * 0.08f + aimScale * swayY / h * 0.12f,
+            z = reload.z + recoilZ,
+            yaw = reload.yaw + aimScale * (6f + sensorYaw + breathYaw),
+            pitch = reload.pitch + aimScale * (2f + sensorPitch + breathPitch) + recoilPitch,
+            roll = reload.roll + aimScale * (4f + sensorRoll)
+        )
+        weapon3DRenderer?.updatePose(pose)
         val weaponX = w * (0.54f - aimProgress * 0.04f) + swayX
         val bottom = h + 95f
         val imageHeight = h * 0.56f
@@ -370,64 +388,89 @@ class GameOverlayView(
         val muzzleX = width * 0.5f + imageWidth * (0.535f - 0.5f)
         val muzzleY = imageTop + imageHeight * 0.25f
         val shotAge = if (shotStartedAt == 0L) Long.MAX_VALUE else now - shotStartedAt
-        canvas.save()
-        val pivotX = width * 0.5f
-        val pivotY = height + 95f
-        canvas.translate(weaponX - pivotX + sensorLagX, swayY + sensorLagY + recoilY + reload.y)
-        weaponCamera.save()
-        weaponCamera.setLocation(0f, 0f, -18f)
-        weaponCamera.rotateX(
-            sensorPitch + breathPitch + recoilPitch + reload.pitch
-        )
-        weaponCamera.rotateY(sensorYaw + breathYaw + reload.yaw)
-        weaponCamera.rotateZ(sensorRoll + reload.roll)
-        weaponCamera.getMatrix(weaponMatrix)
-        weaponCamera.restore()
-        weaponMatrix.preTranslate(-pivotX, -pivotY)
-        weaponMatrix.postTranslate(pivotX, pivotY)
-        canvas.concat(weaponMatrix)
-        canvas.scale(1f + recoilScale + reload.scale, 1f + recoilScale + reload.scale, pivotX, pivotY)
-        val imageRect = RectF(
-            pivotX - imageWidth * 0.5f,
-            imageTop,
-            pivotX + imageWidth * 0.5f,
-            bottom
-        )
-        canvas.save()
-        canvas.translate(10f, 14f)
-        canvas.drawBitmap(pistolBitmap, null, imageRect, shadowPaint)
-        canvas.restore()
-        canvas.drawBitmap(pistolBitmap, null, imageRect, pistolPaint)
-        drawWeaponLighting(canvas, imageRect)
-        drawMagazine(canvas, imageRect, now)
+        if (weapon3DRenderer?.modelAvailable != true) {
+            canvas.save()
+            val pivotX = width * 0.5f
+            val pivotY = height + 95f
+            val reloadDip = (-reload.y - 0.22f) * h
+            canvas.translate(
+                weaponX - pivotX + sensorLagX,
+                swayY + sensorLagY + recoilY + reloadDip
+            )
+            weaponCamera.save()
+            weaponCamera.setLocation(0f, 0f, -18f)
+            weaponCamera.rotateX(sensorPitch + breathPitch + recoilPitch + reload.pitch)
+            weaponCamera.rotateY(sensorYaw + breathYaw + reload.yaw)
+            weaponCamera.rotateZ(sensorRoll + reload.roll)
+            weaponCamera.getMatrix(weaponMatrix)
+            weaponCamera.restore()
+            weaponMatrix.preTranslate(-pivotX, -pivotY)
+            weaponMatrix.postTranslate(pivotX, pivotY)
+            canvas.concat(weaponMatrix)
+            canvas.scale(1f + recoilScale + reload.scale, 1f + recoilScale + reload.scale, pivotX, pivotY)
+            val imageRect = RectF(
+                pivotX - imageWidth * 0.5f,
+                imageTop,
+                pivotX + imageWidth * 0.5f,
+                bottom
+            )
+            canvas.save()
+            canvas.translate(10f, 14f)
+            canvas.drawBitmap(pistolBitmap, null, imageRect, shadowPaint)
+            canvas.restore()
+            canvas.drawBitmap(pistolBitmap, null, imageRect, pistolPaint)
+            drawWeaponLighting(canvas, imageRect)
+            drawMagazine(canvas, imageRect, now)
+            canvas.restore()
+        }
         drawShell(canvas, now, muzzleX, muzzleY)
         if (shotAge <= 420L) drawMuzzleFlash(canvas, muzzleX, muzzleY, shotAge)
-        canvas.restore()
     }
 
     private fun updateRecoilSpring(now: Long) {
         if (recoilLastUpdateAt == 0L) recoilLastUpdateAt = now
-        val elapsedSeconds = ((now - recoilLastUpdateAt).coerceAtLeast(0L) / 1_000f).coerceAtMost(0.05f)
+        var elapsedSeconds = ((now - recoilLastUpdateAt).coerceAtLeast(0L) / 1_000f).coerceAtMost(0.05f)
         recoilLastUpdateAt = now
         if (elapsedSeconds == 0f) return
 
-        fun step(position: Float, velocity: Float): Pair<Float, Float> {
-            val acceleration = -260f * position - 20f * velocity
-            val nextVelocity = velocity + acceleration * elapsedSeconds
-            return (position + nextVelocity * elapsedSeconds) to nextVelocity
+        fun step(position: Float, velocity: Float, deltaSeconds: Float): Pair<Float, Float> {
+            val omega = 38f
+            val acceleration = -omega * omega * position - 2f * omega * velocity
+            val nextVelocity = velocity + acceleration * deltaSeconds
+            return (position + nextVelocity * deltaSeconds) to nextVelocity
         }
-        step(recoilScale, recoilScaleVelocity).also {
-            recoilScale = it.first
-            recoilScaleVelocity = it.second
+        while (elapsedSeconds > 0f) {
+            val stepSeconds = elapsedSeconds.coerceAtMost(1f / 240f)
+            elapsedSeconds -= stepSeconds
+            step(recoilScale, recoilScaleVelocity, stepSeconds).also {
+                recoilScale = it.first
+                recoilScaleVelocity = it.second
+            }
+            step(recoilPitch, recoilPitchVelocity, stepSeconds).also {
+                recoilPitch = it.first
+                recoilPitchVelocity = it.second
+            }
+            step(recoilZ, recoilZVelocity, stepSeconds).also {
+                recoilZ = it.first
+                recoilZVelocity = it.second
+            }
+            step(recoilY, recoilYVelocity, stepSeconds).also {
+                recoilY = it.first
+                recoilYVelocity = it.second
+            }
         }
-        step(recoilPitch, recoilPitchVelocity).also {
-            recoilPitch = it.first
-            recoilPitchVelocity = it.second
+    }
+
+    private fun updateAimTransition(now: Long) {
+        if (aimTransitionTarget != aiming || aimTransitionStartedAt == 0L) {
+            aimTransitionTarget = aiming
+            aimTransitionFrom = aimProgress
+            aimTransitionStartedAt = now
         }
-        step(recoilY, recoilYVelocity).also {
-            recoilY = it.first
-            recoilYVelocity = it.second
-        }
+        val progress = ((now - aimTransitionStartedAt) / 140f).coerceIn(0f, 1f)
+        val eased = progress * progress * (3f - 2f * progress)
+        val target = if (aimTransitionTarget) 1f else 0f
+        aimProgress = aimTransitionFrom + (target - aimTransitionFrom) * eased
     }
 
     private fun drawWeaponLighting(canvas: Canvas, rect: RectF) {
@@ -613,12 +656,12 @@ class GameOverlayView(
     private fun drawMagazine(canvas: Canvas, imageRect: RectF, now: Long) {
         if (!reloading || reloadStartedAt == 0L) return
         val elapsed = now - reloadStartedAt
-        if (elapsed !in 0L..850L) return
+        if (elapsed !in 0L..900L) return
         val drop = if (elapsed < 450L) {
             val t = (elapsed / 450f).coerceIn(0f, 1f)
             t * t * (3f - 2f * t)
-        } else if (elapsed < 850L) {
-            val t = ((elapsed - 450L) / 400f).coerceIn(0f, 1f)
+        } else if (elapsed < 900L) {
+            val t = ((elapsed - 450L) / 450f).coerceIn(0f, 1f)
             1f - t
         } else {
             0f
@@ -641,25 +684,36 @@ class GameOverlayView(
             elapsed < 450L -> {
                 val t = (elapsed / 450f).coerceIn(0f, 1f)
                 val eased = t * t * (3f - 2f * t)
-                WeaponPose(y = 150f * eased, roll = -18f * eased, yaw = 14f * eased)
+                WeaponPose(y = -0.22f - 0.20f * eased, roll = 32f * eased, yaw = 22f * eased)
             }
-            elapsed < 850L -> {
-                val t = ((elapsed - 450L) / 400f).coerceIn(0f, 1f)
-                val bounce = sin(t * Math.PI).toFloat()
-                WeaponPose(y = 150f - 85f * t - 16f * bounce, roll = -18f * (1f - t), yaw = 14f * (1f - t))
+            elapsed < 900L -> {
+                val t = ((elapsed - 450L) / 450f).coerceIn(0f, 1f)
+                val eased = t * t * (3f - 2f * t)
+                val slap = sin(t * Math.PI).toFloat()
+                WeaponPose(
+                    y = -0.42f + 0.16f * eased - 0.012f * slap,
+                    roll = 32f * (1f - eased),
+                    yaw = 22f * (1f - eased)
+                )
             }
             else -> {
-                val t = ((elapsed - 850L) / 400f).coerceIn(0f, 1f)
-                val rise = 1f - (1f - t) * (1f - t) * (1f - t)
+                val t = ((elapsed - 900L) / 400f).coerceIn(0f, 1f)
+                val rise = t * t * (3f - 2f * t)
                 val rack = sin(t * Math.PI).toFloat()
-                WeaponPose(y = 65f * (1f - rise) - 14f * rack, pitch = 6f * rack, scale = 0.09f * rack)
+                WeaponPose(
+                    y = -0.26f + 0.04f * rise,
+                    z = -0.65f + 0.06f * rack,
+                    roll = 32f * (1f - rise),
+                    yaw = 22f * (1f - rise),
+                    pitch = 7f * rack
+                )
             }
         }
     }
 
     private fun drawMuzzleFlash(canvas: Canvas, x: Float, y: Float, elapsed: Long) {
-        if (elapsed <= 30L) {
-            val visibility = 1f - elapsed / 30f
+        if (elapsed <= 40L) {
+            val visibility = 1f - elapsed / 40f
             val radius = 36f * density
             fillPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD)
             fillPaint.shader = RadialGradient(
@@ -963,7 +1017,8 @@ class GameOverlayView(
         val now = android.os.SystemClock.elapsedRealtime()
         recoilLastUpdateAt = now
         recoilScale = (recoilScale + 0.14f).coerceAtMost(0.28f)
-        recoilPitch = (recoilPitch + 8f).coerceAtMost(16f)
+        recoilPitch = (recoilPitch + 11f).coerceAtMost(22f)
+        recoilZ = (recoilZ + 0.08f).coerceAtMost(0.16f)
         recoilY = (recoilY - 24f).coerceAtLeast(-48f)
         shotStartedAt = now
         shellStartedAt = now
@@ -1038,7 +1093,7 @@ class GameOverlayView(
             invalidate()
         }
         reloadRunnable = task
-        ui.postDelayed(task, 1_250L)
+        ui.postDelayed(task, 1_300L)
     }
 
     fun receiveDamage(damage: Int, headshot: Boolean) {
@@ -1118,8 +1173,14 @@ class GameOverlayView(
         recoilScaleVelocity = 0f
         recoilPitch = 0f
         recoilPitchVelocity = 0f
+        recoilZ = 0f
+        recoilZVelocity = 0f
         recoilY = 0f
         recoilYVelocity = 0f
+        aimProgress = 0f
+        aimTransitionStartedAt = 0L
+        aimTransitionFrom = 0f
+        aimTransitionTarget = false
         reloading = false
         gameOver = false
         roundEnding = false
