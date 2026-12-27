@@ -2,7 +2,6 @@ package com.lightwars.pistol
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.BlurMaskFilter
@@ -165,43 +164,18 @@ class GameOverlayView(
     private val weaponMatrix = android.graphics.Matrix()
     private val leftSleevePath = android.graphics.Path()
     private val rightSleevePath = android.graphics.Path()
-    private val pistolBitmap = loadPistolBitmap()
+    private val pistolBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    private var weaponRenderer: Weapon3DRenderer? = null
 
     init {
         isClickable = true
+        setBackgroundColor(Color.TRANSPARENT)
     }
 
-    private fun loadPistolBitmap(): Bitmap {
-        val options = BitmapFactory.Options().apply {
-            inScaled = false
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-            inMutable = true
-        }
-        val bitmap = checkNotNull(BitmapFactory.decodeResource(resources, R.drawable.pistol_first_person, options)) {
-            "The first-person pistol image could not be decoded."
-        }
-        val width = bitmap.width
-        val height = bitmap.height
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
-        var top = 0
-        while (top < height && (0 until width).none { x -> Color.alpha(pixels[top * width + x]) > 15 }) {
-            top++
-        }
-        check(top < height) { "The first-person pistol image is fully transparent." }
-        for (index in pixels.indices) {
-            val pixel = pixels[index]
-            val alpha = Color.alpha(pixel)
-            val red = Color.red(pixel)
-            val green = Color.green(pixel)
-            val blue = Color.blue(pixel)
-            if (alpha in 1..254 || (red > green + 35 && blue > green + 35)) {
-                pixels[index] = Color.argb(alpha, 30, 33, 37)
-            }
-        }
-        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
-        if (top == 0) return bitmap
-        return Bitmap.createBitmap(bitmap, 0, top, width, height - top).also { bitmap.recycle() }
+    override fun isOpaque(): Boolean = false
+
+    fun attachWeaponRenderer(renderer: Weapon3DRenderer) {
+        weaponRenderer = renderer
     }
 
     override fun onAttachedToWindow() {
@@ -235,11 +209,6 @@ class GameOverlayView(
     fun setRoomLighting(luminance: Float, warmth: Float) {
         roomLuminance = luminance.coerceIn(0f, 1f)
         roomWarmth = warmth.coerceIn(-1f, 1f)
-        val brightness = 0.88f + roomLuminance * 0.24f
-        val red = ((brightness + roomWarmth * 0.06f) * 255f).toInt().coerceIn(0, 255)
-        val green = (brightness * 255f).toInt().coerceIn(0, 255)
-        val blue = ((brightness - roomWarmth * 0.06f) * 255f).toInt().coerceIn(0, 255)
-        pistolPaint.colorFilter = LightingColorFilter(Color.rgb(red, green, blue), Color.TRANSPARENT)
         invalidate()
     }
 
@@ -353,56 +322,22 @@ class GameOverlayView(
 
     private fun drawPistol(canvas: Canvas, w: Float, h: Float) {
         val now = android.os.SystemClock.elapsedRealtime()
-        updateRecoilSpring(now)
         sensorLagX += ((parallaxX + gyroLagX).coerceIn(-18f, 18f) - sensorLagX) * 0.18f
         sensorLagY += ((parallaxY + gyroLagY).coerceIn(-18f, 18f) - sensorLagY) * 0.18f
-        val breath = now / 1_800.0
-        val swayX = sin(breath).toFloat() * 4f
-        val swayY = sin(breath * 2.0).toFloat() * 4f
-        val breathPitch = sin(breath * 1.6).toFloat() * 1.2f
-        val breathYaw = sin(breath).toFloat() * 1.2f
-        val reload = reloadPose(now)
-        val weaponX = w * (0.54f - aimProgress * 0.04f) + swayX
-        val bottom = h + 95f
-        val imageHeight = h * 0.56f
-        val imageWidth = imageHeight * pistolBitmap.width / pistolBitmap.height
-        val imageTop = bottom - imageHeight
-        val muzzleX = width * 0.5f + imageWidth * (0.535f - 0.5f)
-        val muzzleY = imageTop + imageHeight * 0.25f
-        val shotAge = if (shotStartedAt == 0L) Long.MAX_VALUE else now - shotStartedAt
-        canvas.save()
-        val pivotX = width * 0.5f
-        val pivotY = height + 95f
-        canvas.translate(weaponX - pivotX + sensorLagX, swayY + sensorLagY + recoilY + reload.y)
-        weaponCamera.save()
-        weaponCamera.setLocation(0f, 0f, -18f)
-        weaponCamera.rotateX(
-            sensorPitch + breathPitch + recoilPitch + reload.pitch
+        weaponRenderer?.updatePose(
+            Weapon3DRenderer.Pose(
+                aim = aimProgress,
+                motionX = sensorLagX,
+                motionY = sensorLagY,
+                pitch = sensorPitch,
+                yaw = sensorYaw,
+                roll = sensorRoll,
+                shotAt = shotStartedAt,
+                reloadAt = reloadStartedAt,
+                luminance = roomLuminance,
+                warmth = roomWarmth
+            )
         )
-        weaponCamera.rotateY(sensorYaw + breathYaw + reload.yaw)
-        weaponCamera.rotateZ(sensorRoll + reload.roll)
-        weaponCamera.getMatrix(weaponMatrix)
-        weaponCamera.restore()
-        weaponMatrix.preTranslate(-pivotX, -pivotY)
-        weaponMatrix.postTranslate(pivotX, pivotY)
-        canvas.concat(weaponMatrix)
-        canvas.scale(1f + recoilScale + reload.scale, 1f + recoilScale + reload.scale, pivotX, pivotY)
-        val imageRect = RectF(
-            pivotX - imageWidth * 0.5f,
-            imageTop,
-            pivotX + imageWidth * 0.5f,
-            bottom
-        )
-        canvas.save()
-        canvas.translate(10f, 14f)
-        canvas.drawBitmap(pistolBitmap, null, imageRect, shadowPaint)
-        canvas.restore()
-        canvas.drawBitmap(pistolBitmap, null, imageRect, pistolPaint)
-        drawWeaponLighting(canvas, imageRect)
-        drawMagazine(canvas, imageRect, now)
-        drawShell(canvas, now, muzzleX, muzzleY)
-        if (shotAge <= 420L) drawMuzzleFlash(canvas, muzzleX, muzzleY, shotAge)
-        canvas.restore()
     }
 
     private fun updateRecoilSpring(now: Long) {
@@ -1030,7 +965,7 @@ class GameOverlayView(
         reloadFeedbackRunnable?.let(ui::removeCallbacks)
         reloadFeedbackRunnable = Runnable {
             if (reloading) listener.onReloadFeedback()
-        }.also { ui.postDelayed(it, 650L) }
+        }.also { ui.postDelayed(it, 450L) }
         val task = Runnable {
             reloading = false
             reloadStartedAt = 0L
@@ -1038,7 +973,7 @@ class GameOverlayView(
             invalidate()
         }
         reloadRunnable = task
-        ui.postDelayed(task, 1_250L)
+        ui.postDelayed(task, 1_350L)
     }
 
     fun receiveDamage(damage: Int, headshot: Boolean) {

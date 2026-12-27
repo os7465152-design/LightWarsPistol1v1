@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
     private var zoomAnimator: ValueAnimator? = null
     private var previewView: PreviewView? = null
     private var overlay: GameOverlayView? = null
+    private var weaponSurface: Weapon3DSurfaceView? = null
     private var gameContainer: FrameLayout? = null
     private var shakeAnimator: ValueAnimator? = null
     private var lobbyStatus: TextView? = null
@@ -139,7 +140,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         root.addView(title, matchWidth(WRAP_CONTENT))
         root.addView(spacer(6))
         root.addView(TextView(this).apply {
-            text = "v7.0"
+            text = "v8.0"
             textSize = 12f
             setTextColor(0xff55e6bd.toInt())
             gravity = Gravity.CENTER
@@ -352,11 +353,16 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
             scaleType = PreviewView.ScaleType.FILL_CENTER
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         }
+        val weaponRenderer = Weapon3DRenderer()
+        val weaponView = Weapon3DSurfaceView(this, weaponRenderer)
         val gameOverlay = GameOverlayView(this, isPractice, this)
+        gameOverlay.attachWeaponRenderer(weaponRenderer)
         previewView = preview
         overlay = gameOverlay
+        weaponSurface = weaponView
         gameContainer = frame
         frame.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        frame.addView(weaponView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(gameOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(frame)
         bindCamera(preview)
@@ -719,7 +725,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
                 val damped = kotlin.math.exp(-11f * seconds) *
                     (kotlin.math.cos(12.61f * seconds) + 0.873f * kotlin.math.sin(12.61f * seconds))
                 container.translationX = 0f
-                container.translationY = -7f * damped
+                container.translationY = -10f * damped
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
@@ -833,6 +839,8 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         gameContainer?.translationX = 0f
         gameContainer?.translationY = 0f
         gameContainer = null
+        weaponSurface?.onPause()
+        weaponSurface = null
         zoomAnimator?.cancel()
         zoomAnimator = null
         boundCamera = null
@@ -856,6 +864,16 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         loadedShotSoundId = 0
         mainHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
+    }
+
+    override fun onPause() {
+        weaponSurface?.onPause()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        weaponSurface?.onResume()
     }
 
     private fun menuButton(label: String, action: () -> Unit) = Button(this).apply {
