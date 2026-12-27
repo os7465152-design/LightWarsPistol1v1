@@ -139,7 +139,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         root.addView(title, matchWidth(WRAP_CONTENT))
         root.addView(spacer(6))
         root.addView(TextView(this).apply {
-            text = "v7.0"
+            text = "v9.0"
             textSize = 12f
             setTextColor(0xff55e6bd.toInt())
             gravity = Gravity.CENTER
@@ -350,13 +350,15 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         val frame = FrameLayout(this)
         val preview = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         }
-        val gameOverlay = GameOverlayView(this, isPractice, this)
+        val weaponRenderer = Weapon3DRenderer(this)
+        val gameOverlay = GameOverlayView(this, isPractice, this, weaponRenderer)
         previewView = preview
         overlay = gameOverlay
         gameContainer = frame
         frame.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        frame.addView(weaponRenderer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(gameOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         setContentView(frame)
         bindCamera(preview)
@@ -719,7 +721,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
                 val damped = kotlin.math.exp(-11f * seconds) *
                     (kotlin.math.cos(12.61f * seconds) + 0.873f * kotlin.math.sin(12.61f * seconds))
                 container.translationX = 0f
-                container.translationY = -7f * damped
+                container.translationY = -10f * resources.displayMetrics.density * damped
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
