@@ -136,7 +136,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         root.addView(title, matchWidth(WRAP_CONTENT))
         root.addView(spacer(6))
         root.addView(TextView(this).apply {
-            text = "v13.1"
+            text = "v13.2"
             textSize = 12f
             setTextColor(0xff55e6bd.toInt())
             gravity = Gravity.CENTER
@@ -347,9 +347,9 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         val frame = FrameLayout(this)
         val preview = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
             elevation = 0f
         }
+        preview.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
         val weaponRenderer = Weapon3DRenderer(this)
         val gameOverlay = GameOverlayView(this, isPractice, this, weaponRenderer)
         weaponRenderer.elevation = 1f
@@ -421,6 +421,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
                 try {
                     val provider = providerFuture.get()
                     cameraProvider = provider
+                    preview.implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     val previewUseCase = Preview.Builder().build()
                         .also { it.setSurfaceProvider(preview.surfaceProvider) }
                     val analysis = ImageAnalysis.Builder()
