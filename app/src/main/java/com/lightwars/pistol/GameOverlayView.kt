@@ -324,10 +324,10 @@ class GameOverlayView(
 
         weapon3DRenderer?.updatePose(
             Weapon3DPose(
-                x = 0.16f * aimScale + aimScale * (swayX + sensorLagX) / w * 0.12f,
-                y = -0.22f + 0.08f * aimProgress + reloadY + aimScale * (swayY + sensorLagY) / h * 0.12f,
-                z = -0.62f + reloadZ + recoilZ,
-                yaw = 5f * aimScale + reloadYaw + aimScale * (sensorYaw + breathYaw),
+                x = 0.14f * aimScale + aimScale * (swayX + sensorLagX) / w * 0.12f,
+                y = -0.18f + 0.06f * aimProgress + reloadY + aimScale * (swayY + sensorLagY) / h * 0.12f,
+                z = -0.52f + 0.07f * aimProgress + reloadZ + recoilZ,
+                yaw = 6f * aimScale + reloadYaw + aimScale * (sensorYaw + breathYaw),
                 pitch = reloadPitch + aimScale * (sensorPitch + breathPitch) + recoilPitch,
                 roll = reloadRoll + aimScale * sensorRoll
             )
