@@ -3,6 +3,7 @@ package com.lightwars.pistol
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.ImageFormat
 import android.graphics.RectF
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -40,7 +41,6 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import android.graphics.ImageFormat
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.Pose
 import com.google.mlkit.vision.pose.PoseDetection
@@ -69,8 +69,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
     private var zoomAnimator: ValueAnimator? = null
     private var previewView: PreviewView? = null
     private var overlay: GameOverlayView? = null
-    private var gameContainer: FrameLayout? = null
-    private var shakeAnimator: ValueAnimator? = null
     private var lobbyStatus: TextView? = null
     private var roomCodeLabel: TextView? = null
     private var network: RoomNetwork? = null
@@ -82,7 +80,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
     private var isHost = false
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var destroyed = false
-    private var lastAmbientSampleAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -139,7 +136,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         root.addView(title, matchWidth(WRAP_CONTENT))
         root.addView(spacer(6))
         root.addView(TextView(this).apply {
-            text = "v9.0"
+            text = "v13.0"
             textSize = 12f
             setTextColor(0xff55e6bd.toInt())
             gravity = Gravity.CENTER
@@ -356,7 +353,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         val gameOverlay = GameOverlayView(this, isPractice, this, weaponRenderer)
         previewView = preview
         overlay = gameOverlay
-        gameContainer = frame
         frame.addView(preview, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(weaponRenderer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         frame.addView(gameOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -460,7 +456,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
             return
         }
         try {
-            sampleRoomLighting(proxy)
             val input = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
             detector.process(input)
                 .addOnSuccessListener(cameraExecutor) { pose ->
@@ -480,46 +475,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         } catch (error: Throwable) {
             proxy.close()
             if (!destroyed) android.util.Log.w(TAG, "Could not submit camera frame to pose detection.", error)
-        }
-    }
-
-    private fun sampleRoomLighting(image: ImageProxy) {
-        if (image.format != ImageFormat.YUV_420_888) return
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (now - lastAmbientSampleAt < 500L) return
-        lastAmbientSampleAt = now
-        val planes = image.planes
-        if (planes.size < 3) return
-        val yPlane = planes[0]
-        val uPlane = planes[1]
-        val vPlane = planes[2]
-        val yBuffer = yPlane.buffer
-        val uBuffer = uPlane.buffer
-        val vBuffer = vPlane.buffer
-        var luminance = 0L
-        var warmth = 0L
-        var samples = 0
-        for (row in 0 until 6) {
-            val y = ((row + 0.5f) * image.height / 6f).toInt().coerceIn(0, image.height - 1)
-            for (column in 0 until 6) {
-                val x = ((column + 0.5f) * image.width / 6f).toInt().coerceIn(0, image.width - 1)
-                val yIndex = yBuffer.position() + y * yPlane.rowStride + x * yPlane.pixelStride
-                val chromaX = x / 2
-                val chromaY = y / 2
-                val uIndex = uBuffer.position() + chromaY * uPlane.rowStride + chromaX * uPlane.pixelStride
-                val vIndex = vBuffer.position() + chromaY * vPlane.rowStride + chromaX * vPlane.pixelStride
-                luminance += yBuffer.get(yIndex).toInt() and 0xff
-                val u = uBuffer.get(uIndex).toInt() and 0xff
-                val v = vBuffer.get(vIndex).toInt() and 0xff
-                warmth += v - u
-                samples++
-            }
-        }
-        if (samples == 0) return
-        val averageLuminance = luminance.toFloat() / samples / 255f
-        val averageWarmth = warmth.toFloat() / samples / 128f
-        mainHandler.post {
-            if (!destroyed) overlay?.setRoomLighting(averageLuminance, averageWarmth)
         }
     }
 
@@ -677,8 +632,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
             return
         }
         playShotSound()
-        vibrate(28)
-        animateScreenShake()
+        vibrate(18, 220)
         view.shootAtCrosshair()
     }
 
@@ -694,7 +648,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
 
     override fun onReloadFeedback() {
         playTone(ToneGenerator.TONE_PROP_ACK, 60)
-        vibrate(18)
+        vibrate(20, 200)
     }
 
     override fun onPlayerLocked() {
@@ -708,29 +662,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
         } else {
             playTone(ToneGenerator.TONE_PROP_BEEP, 100)
             vibrate(35)
-        }
-    }
-
-    private fun animateScreenShake() {
-        val container = gameContainer ?: return
-        shakeAnimator?.cancel()
-        shakeAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 220L
-            addUpdateListener { animator ->
-                val seconds = (animator.animatedValue as Float) * 0.22f
-                val damped = kotlin.math.exp(-11f * seconds) *
-                    (kotlin.math.cos(12.61f * seconds) + 0.873f * kotlin.math.sin(12.61f * seconds))
-                container.translationX = 0f
-                container.translationY = -10f * resources.displayMetrics.density * damped
-            }
-            addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: android.animation.Animator) {
-                    container.translationX = 0f
-                    container.translationY = 0f
-                    shakeAnimator = null
-                }
-            })
-            start()
         }
     }
 
@@ -762,7 +693,7 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
             .onFailure { android.util.Log.w(TAG, "Pistol audio could not be played.", it) }
     }
 
-    private fun vibrate(durationMs: Long) {
+    private fun vibrate(durationMs: Long, amplitude: Int = VibrationEffect.DEFAULT_AMPLITUDE) {
         runCatching {
             val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 getSystemService(VibratorManager::class.java).defaultVibrator
@@ -771,7 +702,12 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
                 getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, VibrationEffect.DEFAULT_AMPLITUDE))
+                val hapticAmplitude = if (amplitude == VibrationEffect.DEFAULT_AMPLITUDE) {
+                    VibrationEffect.DEFAULT_AMPLITUDE
+                } else {
+                    amplitude.coerceIn(1, 255)
+                }
+                vibrator.vibrate(VibrationEffect.createOneShot(durationMs, hapticAmplitude))
             } else {
                 @Suppress("DEPRECATION")
                 vibrator.vibrate(durationMs)
@@ -830,11 +766,6 @@ class MainActivity : AppCompatActivity(), GameOverlayView.Listener {
 
     override fun onDestroy() {
         destroyed = true
-        shakeAnimator?.cancel()
-        shakeAnimator = null
-        gameContainer?.translationX = 0f
-        gameContainer?.translationY = 0f
-        gameContainer = null
         zoomAnimator?.cancel()
         zoomAnimator = null
         boundCamera = null

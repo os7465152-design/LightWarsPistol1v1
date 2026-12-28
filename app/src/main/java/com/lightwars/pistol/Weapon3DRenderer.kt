@@ -7,7 +7,6 @@ import io.github.sceneview.SceneView
 import io.github.sceneview.math.Position
 import io.github.sceneview.math.Rotation
 import io.github.sceneview.node.ModelNode
-import java.io.IOException
 
 data class Weapon3DPose(
     val x: Float,
@@ -26,28 +25,24 @@ class Weapon3DRenderer(context: Context) : FrameLayout(context) {
         get() = pistolNode != null
 
     init {
-        if (!hasBundledModel()) {
-            Log.w(TAG, "Bundled tactical pistol GLB is unavailable; using the first-person pistol image.")
-        } else {
-            try {
-                val scene = SceneView(context, isOpaque = false)
-                sceneView = scene
-                val model = scene.modelLoader.createModelInstance(MODEL_PATH)
-                val node = ModelNode(model, scaleToUnits = 0.36f).apply {
-                    position = Position(x = 0.18f, y = -0.22f, z = -0.65f)
-                }
-                pistolNode = node
-                scene.addChildNode(node)
-                addView(scene, FrameLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT,
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                ))
-            } catch (error: Exception) {
-                Log.w(TAG, "Tactical pistol GLB could not be loaded; using the first-person pistol image.", error)
-                sceneView?.destroy()
-                sceneView = null
-                pistolNode = null
+        try {
+            val scene = SceneView(context, isOpaque = false)
+            sceneView = scene
+            val model = scene.modelLoader.createModelInstance(MODEL_PATH)
+            val node = ModelNode(model, autoAnimate = false, scaleToUnits = 0.36f).apply {
+                position = Position(x = 0.16f, y = -0.22f, z = -0.62f)
             }
+            pistolNode = node
+            scene.addChildNode(node)
+            addView(scene, FrameLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            ))
+        } catch (error: Exception) {
+            Log.e(TAG, "Required tactical pistol GLB could not be loaded.", error)
+            sceneView?.destroy()
+            sceneView = null
+            pistolNode = null
         }
     }
 
@@ -57,18 +52,29 @@ class Weapon3DRenderer(context: Context) : FrameLayout(context) {
         node.rotation = Rotation(x = pose.pitch, y = pose.yaw, z = pose.roll)
     }
 
+    fun playFireAnimation() {
+        val node = pistolNode ?: return
+        if (node.animationCount == 0) return
+        node.playAnimation("FireSlide", loop = false)
+        node.playAnimation("ShellEject", loop = false)
+        node.playAnimation("GoldenTracer", loop = false)
+        node.playAnimation("MuzzleFlash", loop = false)
+        node.playAnimation("MuzzleSmoke", loop = false)
+    }
+
+    fun playReloadAnimation() {
+        val node = pistolNode ?: return
+        if (node.animationCount == 0) return
+        node.playAnimation("ReloadMagazine", loop = false)
+        node.playAnimation("ReloadSupportHand", loop = false)
+        node.playAnimation("ReloadSlideRack", loop = false)
+    }
+
     override fun onDetachedFromWindow() {
         sceneView?.destroy()
         sceneView = null
         pistolNode = null
         super.onDetachedFromWindow()
-    }
-
-    private fun hasBundledModel(): Boolean = try {
-        context.assets.open(MODEL_PATH).use { }
-        true
-    } catch (_: IOException) {
-        false
     }
 
     private companion object {
